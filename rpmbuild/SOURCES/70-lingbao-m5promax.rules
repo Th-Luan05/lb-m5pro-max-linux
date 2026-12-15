@@ -1,0 +1,5 @@
+# Lingbao M5PRO MAX (2.4GHz dongle 3151:4026 and Wired 3151:402d)
+SUBSYSTEM=="hidraw", ATTRS{idVendor}=="3151", ATTRS{idProduct}=="4026", TAG+="uaccess"
+SUBSYSTEM=="hidraw", ATTRS{idVendor}=="3151", ATTRS{idProduct}=="402d", TAG+="uaccess"
+SUBSYSTEM=="usb", ATTRS{idVendor}=="3151", ATTRS{idProduct}=="4026", TAG+="uaccess"
+SUBSYSTEM=="usb", ATTRS{idVendor}=="3151", ATTRS{idProduct}=="402d", TAG+="uaccess"

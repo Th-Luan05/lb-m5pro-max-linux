@@ -1,0 +1,5 @@
+/rpmbuild/RPMS/
+/dist-rpm/
+/iot_driver/target/
+/node_modules/
+/rpmbuild/SOURCES/electron/electron
