@@ -20,18 +20,38 @@ pub struct DriverService {
 }
 
 fn to_dj_dev(d: &DiscoveredDevice) -> DjDev {
-    DjDev {
-        dev: Some(Device {
-            dev_type: DeviceType::Yzwkeyboard as i32,
-            is24: d.is24,
-            path: d.path.clone(),
-            id: d.id,
-            battery: d.battery,
-            is_online: d.is_online,
-            vid: d.vid as u32,
-            pid: d.pid as u32,
-        }),
-        dangle_common_dev: None,
+    if d.is_dongle_common {
+        DjDev {
+            dev: None,
+            dangle_common_dev: Some(DangleCommon {
+                keyboard: None,
+                mouse: Some(DangleStatus {
+                    status_oneof: Some(dangle_status::StatusOneof::Status(Status24 {
+                        battery: d.battery,
+                        is_online: d.is_online,
+                    })),
+                }),
+                path: d.path.clone(),
+                keyboard_id: 0,
+                mouse_id: d.mouse_id,
+                vid: d.vid as u32,
+                pid: d.pid as u32,
+            }),
+        }
+    } else {
+        DjDev {
+            dev: Some(Device {
+                dev_type: DeviceType::Yzwkeyboard as i32,
+                is24: false,
+                path: d.path.clone(),
+                id: d.dev_id,
+                battery: d.battery,
+                is_online: d.is_online,
+                vid: d.vid as u32,
+                pid: d.pid as u32,
+            }),
+            dangle_common_dev: None,
+        }
     }
 }
 
@@ -50,7 +70,13 @@ impl DriverGrpc for DriverService {
     ) -> Result<Response<Self::watchDevListStream>, Status> {
         let hid = Arc::clone(&self.hid);
         let stream = async_stream::try_stream! {
-            let mut prev = hid.scan_devices();
+            let mut prev = tokio::task::spawn_blocking({
+                let hid = Arc::clone(&hid);
+                move || hid.scan_devices()
+            })
+            .await
+            .unwrap_or_default();
+            println!("[watchDevList] init: {:?}", prev);
             yield DeviceList {
                 dev_list: prev.iter().map(to_dj_dev).collect(),
                 r#type: DeviceListChangeType::Init as i32,
@@ -59,8 +85,14 @@ impl DriverGrpc for DriverService {
             let mut interval = tokio::time::interval(Duration::from_secs(2));
             loop {
                 interval.tick().await;
-                let curr = hid.scan_devices();
+                let curr = tokio::task::spawn_blocking({
+                    let hid = Arc::clone(&hid);
+                    move || hid.scan_devices()
+                })
+                .await
+                .unwrap_or_default();
                 if curr != prev {
+                    println!("[watchDevList] change: {:?}", curr);
                     prev = curr.clone();
                     yield DeviceList {
                         dev_list: curr.iter().map(to_dj_dev).collect(),
@@ -90,10 +122,13 @@ impl DriverGrpc for DriverService {
 
     async fn send_msg(&self, request: Request<SendMsg>) -> Result<Response<ResSend>, Status> {
         let req = request.into_inner();
-        let err = match self
-            .hid
-            .send_feature(&req.device_path, &req.msg, req.check_sum_type)
-        {
+        let hid = Arc::clone(&self.hid);
+        let res = tokio::task::spawn_blocking(move || {
+            hid.send_feature(&req.device_path, &req.msg, req.check_sum_type)
+        })
+        .await
+        .map_err(|e| Status::internal(format!("task join error: {e}")))?;
+        let err = match res {
             Ok(()) => String::new(),
             Err(e) => e,
         };
@@ -102,7 +137,11 @@ impl DriverGrpc for DriverService {
 
     async fn read_msg(&self, request: Request<ReadMsg>) -> Result<Response<ResRead>, Status> {
         let req = request.into_inner();
-        let reply = match self.hid.read_feature(&req.device_path) {
+        let hid = Arc::clone(&self.hid);
+        let res = tokio::task::spawn_blocking(move || hid.read_feature(&req.device_path))
+            .await
+            .map_err(|e| Status::internal(format!("task join error: {e}")))?;
+        let reply = match res {
             Ok(msg) => ResRead {
                 err: String::new(),
                 msg,
