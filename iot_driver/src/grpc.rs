@@ -124,7 +124,12 @@ impl DriverGrpc for DriverService {
         let req = request.into_inner();
         let hid = Arc::clone(&self.hid);
         let res = tokio::task::spawn_blocking(move || {
-            hid.send_feature(&req.device_path, &req.msg, req.check_sum_type)
+            hid.send_feature(
+                &req.device_path,
+                &req.msg,
+                req.check_sum_type,
+                req.dangle_dev_type,
+            )
         })
         .await
         .map_err(|e| Status::internal(format!("task join error: {e}")))?;
